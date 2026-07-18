@@ -1,0 +1,15 @@
+# Pipeline
+lxml>=5.0
+pyyaml>=6.0
+phonenumbers>=8.13
+spacy>=3.7
+# NER model — installed separately, no fallback tier is used in production:
+#   pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl
+
+# Service
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+
+# Tests
+pytest>=8.0

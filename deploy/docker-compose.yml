@@ -1,0 +1,14 @@
+services:
+  redactor:
+    build: ..
+    image: redaction-bench:1.0
+    restart: unless-stopped
+    ports: ["80:8000"]
+    environment:
+      REDACTOR_WORKERS: "8"          # concurrent documents
+      REDACTOR_MAX_UPLOAD_MB: "64"
+      REDACTOR_KEY_HEX: "${REDACTOR_KEY_HEX:?set this to a 64-char hex string}"
+    deploy:
+      resources:
+        limits: {memory: 48G}
+    tmpfs: ["/tmp/redactor:size=8g"]

@@ -1,0 +1,49 @@
+# Redaction policy. Hashed and stamped into every output so any artifact can be
+# traced back to the exact rules that produced it.
+version: "1.0.0"
+locale: "en_IN"
+
+# loss_ratio = cost(false negative) / cost(false positive) for this class.
+# Thresholds are *derived* from it: tau minimises L*FN + FP, equivalently
+# maximising F_beta with beta = sqrt(L). A missed SSN and a pseudonymised
+# regulator are different kinds of wrong, and one global slider cannot say so.
+classes:
+  SSN:         {threshold: 0.30, loss_ratio: 1000}
+  CREDIT_CARD: {threshold: 0.30, loss_ratio: 1000}
+  AADHAAR:     {threshold: 0.35, loss_ratio:  800}
+  PAN:         {threshold: 0.50, loss_ratio:  300}
+  EMAIL:       {threshold: 0.40, loss_ratio:  100}
+  PHONE:       {threshold: 0.45, loss_ratio:  100}
+  IP_ADDRESS:  {threshold: 0.40, loss_ratio:   50}
+  DOB:         {threshold: 0.55, loss_ratio:   50}
+  ADDRESS:     {threshold: 0.50, loss_ratio:   50}
+  DIN:         {threshold: 0.50, loss_ratio:   30}
+  PERSON:      {threshold: 0.50, loss_ratio:   20}
+  ORG:         {threshold: 0.60, loss_ratio:    5}
+  CIN:         {threshold: 0.70, loss_ratio:    5}
+  URL:         {threshold: 0.60, loss_ratio:    5}
+  PINCODE:     {threshold: 0.90, loss_ratio:    2, require_parent: ADDRESS}
+
+# Class priority for overlap arbitration, ordered by loss ratio.
+priority:
+  [SSN, CREDIT_CARD, AADHAAR, PAN, EMAIL, PHONE, IP_ADDRESS, DOB,
+   ADDRESS, DIN, CIN, PERSON, ORG, URL, PINCODE]
+
+# Spans matching these are never redacted. Measured occurrences in the source
+# document are noted for each; together they are the bulk of the numeric surface.
+allowlist:
+  - {name: page_ref,     regex: '\bon pages?\s+\d{1,3}\b'}          # 99 occurrences
+  - {name: money,        regex: '₹\s?[\d,]+(?:\.\d+)?'}             # 146
+  - {name: section_ref,  regex: '\b(?:Regulation|Section|Rule|Chapter|Clause|Schedule)\s+[\dIVXLC]+'}
+  - {name: pct,          regex: '\b\d{1,3}(?:\.\d+)?%'}
+  - {name: fy,           regex: '\b(?:FY|Fiscal)\s?\d{2,4}\b'}
+
+review_queue:
+  enabled: true
+  delta: 0.15          # spans within delta below threshold go to REVIEW, not SUPPRESS
+
+surrogates:
+  locale: en_IN        # culture-matched names: an Indian filing full of "John Doe"
+                       # is visibly mangled and destroys reading utility
+  dob_mode: shift      # shift | coarse
+  name_pool_size: 4096

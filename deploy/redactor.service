@@ -1,0 +1,43 @@
+[Unit]
+Description=Redaction Bench — verifiable PII removal for .docx
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=@APP_USER@
+Group=@APP_USER@
+WorkingDirectory=@APP_DIR@
+Environment=PYTHONUNBUFFERED=1
+Environment=REDACTOR_WORK=/var/lib/redactor
+Environment=REDACTOR_WORKERS=@WORKERS@
+Environment=REDACTOR_MAX_UPLOAD_MB=64
+Environment=REDACTOR_RETENTION_S=3600
+# Persistent surrogate key: the same identity gets the same alias across every
+# document and every restart. Without it, aliases would change on each boot.
+EnvironmentFile=-/etc/redactor.env
+ExecStart=@APP_DIR@/venv/bin/uvicorn server.app:app \
+          --host 127.0.0.1 --port 8000 --workers 1 --timeout-keep-alive 75
+Restart=always
+RestartSec=3
+
+# Each redaction worker peaks around 1.1 GB on a 12 MB document.
+MemoryMax=48G
+TasksMax=4096
+LimitNOFILE=65536
+
+# Hardening. The service only ever needs to read its own tree and write job files.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/redactor
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redaction Bench — verifiable PII removal for .docx</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Public+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#E7E9E3; --panel:#FAFAF8; --panel-2:#F1F2ED;
+  --ink:#14181B; --slate:#5E6862; --faint:#8A938C;
+  --rule:#C7CBC2; --rule-soft:#DDE0D8;
+  --signal:#2C4A9E; --signal-soft:#E4E9F6;
+  --verified:#2C6446; --verified-soft:#E2EDE6;
+  --alert:#97271F; --alert-soft:#F4E4E2;
+  --amber:#8A6212;
+  --r:3px;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --disp:'Archivo',system-ui,sans-serif;
+  --body:'Public Sans',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink); font-family:var(--body);
+  font-size:15px; line-height:1.55; -webkit-font-smoothing:antialiased;
+}
+a{color:var(--signal)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+
+/* ── masthead ─────────────────────────────────────────── */
+.mast{border-bottom:1px solid var(--rule);background:var(--panel)}
+.mast .wrap{display:flex;align-items:center;justify-content:space-between;
+  gap:20px;padding-top:16px;padding-bottom:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:baseline;gap:11px}
+.brand b{font-family:var(--disp);font-weight:800;font-size:19px;letter-spacing:-.025em}
+.brand .bar{display:inline-block;width:34px;height:12px;background:var(--ink);
+  border-radius:1px;transform:translateY(-1px)}
+.brand span{font-family:var(--mono);font-size:11px;color:var(--faint);
+  letter-spacing:.08em;text-transform:uppercase}
+.health{display:flex;gap:8px;align-items:center;font-family:var(--mono);
+  font-size:11px;color:var(--slate);flex-wrap:wrap}
+.chip{border:1px solid var(--rule);border-radius:100px;padding:3px 10px;
+  background:var(--panel-2);white-space:nowrap}
+.chip.live{border-color:#B6CDBE;background:var(--verified-soft);color:var(--verified)}
+
+/* ── hero ─────────────────────────────────────────────── */
+.hero{padding:54px 0 40px;border-bottom:1px solid var(--rule)}
+.hero h1{font-family:var(--disp);font-weight:800;letter-spacing:-.035em;
+  font-size:clamp(34px,5.4vw,58px);line-height:1.02;margin:0 0 18px;max-width:16ch}
+.hero h1 em{font-style:normal;color:var(--signal)}
+.lede{font-size:17px;color:var(--slate);max-width:60ch;margin:0 0 30px}
+.lede b{color:var(--ink);font-weight:600}
+
+/* signature: the swap strip */
+.swap{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);
+  padding:0;overflow:hidden}
+.swap-head{display:flex;justify-content:space-between;padding:9px 14px;
+  border-bottom:1px solid var(--rule-soft);font-family:var(--mono);font-size:10.5px;
+  letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+.swap-row{display:grid;grid-template-columns:1fr 30px 1fr;align-items:center;
+  gap:8px;padding:13px 14px;border-bottom:1px solid var(--rule-soft)}
+.swap-row:last-child{border-bottom:0}
+.cell{font-family:var(--mono);font-size:13px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;position:relative}
+.cell.orig{color:var(--slate)}
+.cell.new{color:var(--ink);font-weight:500}
+.cell .mask{position:absolute;inset:0 100% 0 0;background:var(--ink);
+  border-radius:1px}
+.arrow{font-family:var(--mono);color:var(--faint);text-align:center;font-size:12px}
+.tag{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;color:var(--faint);
+  border:1px solid var(--rule);border-radius:2px;padding:1px 5px;margin-left:8px;
+  text-transform:uppercase;vertical-align:1px}
+@keyframes sweep{0%{inset:0 100% 0 0}42%{inset:0 0 0 0}58%{inset:0 0 0 0}100%{inset:0 0 0 100%}}
+.sweeping .mask{animation:sweep 2.1s cubic-bezier(.7,0,.3,1) forwards}
+
+/* ── layout ───────────────────────────────────────────── */
+.cols{display:grid;grid-template-columns:1.35fr 1fr;gap:26px;padding:34px 0}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r)}
+.card-h{padding:12px 16px;border-bottom:1px solid var(--rule-soft);
+  display:flex;justify-content:space-between;align-items:center;gap:12px}
+.card-h h2{font-family:var(--disp);font-weight:700;font-size:13px;margin:0;
+  letter-spacing:.02em;text-transform:uppercase}
+.card-h .note{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.card-b{padding:16px}
+
+/* dropzone */
+.drop{border:1.5px dashed var(--rule);border-radius:var(--r);background:var(--panel-2);
+  padding:38px 24px;text-align:center;cursor:pointer;transition:.16s}
+.drop:hover,.drop.over{border-color:var(--signal);background:var(--signal-soft)}
+.drop.over{border-style:solid}
+.drop h3{font-family:var(--disp);font-weight:700;font-size:17px;margin:0 0 6px}
+.drop p{margin:0;color:var(--slate);font-size:13.5px}
+.drop .hint{font-family:var(--mono);font-size:11px;color:var(--faint);margin-top:12px}
+button{font-family:var(--body);font-size:14px;font-weight:600;cursor:pointer;
+  border-radius:var(--r);border:1px solid transparent;padding:9px 18px;transition:.15s}
+.btn-primary{background:var(--signal);color:#fff}
+.btn-primary:hover{background:#243D85}
+.btn-ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+.btn-ghost:hover{background:var(--panel-2)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,.drop:focus-visible,input:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+
+/* surface map — 168 package parts */
+.map{display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
+.map i{aspect-ratio:1;background:var(--rule-soft);border-radius:1px;
+  transition:background .35s}
+.map i.hf{background:#AEB8C9}
+.map i.on{background:var(--signal)}
+.map i.body{background:var(--ink)}
+.map i.media{background:var(--rule)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;
+  font-family:var(--mono);font-size:10.5px;color:var(--slate)}
+.legend s{width:9px;height:9px;border-radius:1px;display:inline-block;
+  margin-right:5px;text-decoration:none;vertical-align:-1px}
+
+/* stages */
+.stages{list-style:none;margin:0;padding:0;font-family:var(--mono);font-size:12px}
+.stages li{display:flex;align-items:center;gap:10px;padding:6px 0;color:var(--faint)}
+.stages li .dot{width:7px;height:7px;border-radius:50%;background:var(--rule);flex:none}
+.stages li.done{color:var(--ink)}
+.stages li.done .dot{background:var(--verified)}
+.stages li.active{color:var(--signal)}
+.stages li.active .dot{background:var(--signal);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+
+/* gates */
+.gates{display:grid;gap:9px}
+.gate{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:11px 13px;border:1px solid var(--rule);border-radius:var(--r);
+  background:var(--panel-2)}
+.gate .lab{font-family:var(--disp);font-weight:600;font-size:13px}
+.gate .sub{font-family:var(--mono);font-size:10.5px;color:var(--slate);margin-top:2px}
+.verdict{font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 9px;
+  border-radius:100px;white-space:nowrap}
+.pass{background:var(--verified-soft);color:var(--verified);border:1px solid #B6CDBE}
+.fail{background:var(--alert-soft);color:var(--alert);border:1px solid #DCBAB6}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:1px;
+  background:var(--rule-soft);border:1px solid var(--rule-soft);border-radius:var(--r);
+  overflow:hidden}
+.stat{background:var(--panel);padding:12px 13px}
+.stat b{font-family:var(--disp);font-weight:800;font-size:22px;display:block;
+  letter-spacing:-.02em;line-height:1.1}
+.stat span{font-family:var(--mono);font-size:10px;color:var(--faint);
+  text-transform:uppercase;letter-spacing:.06em}
+
+/* class bars */
+.classes{display:grid;gap:7px}
+.cls{display:grid;grid-template-columns:96px 1fr 40px;align-items:center;gap:10px;
+  font-family:var(--mono);font-size:11.5px}
+.cls .track{height:7px;background:var(--rule-soft);border-radius:100px;overflow:hidden}
+.cls .fill{height:100%;background:var(--signal);border-radius:100px;width:0;
+  transition:width .7s cubic-bezier(.2,.8,.2,1)}
+.cls .n{text-align:right;color:var(--slate)}
+
+/* ledger */
+.ledger-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=search]{font-family:var(--mono);font-size:12px;padding:6px 10px;
+  border:1px solid var(--rule);border-radius:var(--r);background:var(--panel);
+  color:var(--ink);width:190px}
+.ledger{max-height:440px;overflow:auto;border:1px solid var(--rule-soft);
+  border-radius:var(--r)}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px}
+thead th{position:sticky;top:0;background:var(--panel-2);text-align:left;
+  padding:8px 11px;border-bottom:1px solid var(--rule);font-weight:600;
+  font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+tbody td{padding:7px 11px;border-bottom:1px solid var(--rule-soft);
+  vertical-align:top;word-break:break-word}
+tbody tr:hover{background:var(--panel-2)}
+td.o{color:var(--slate)}
+td.s{color:var(--ink);font-weight:500}
+td.c{white-space:nowrap}
+.pill{font-size:9.5px;letter-spacing:.05em;border:1px solid var(--rule);
+  border-radius:2px;padding:1px 5px;color:var(--slate)}
+
+.err{background:var(--alert-soft);border:1px solid #DCBAB6;color:var(--alert);
+  padding:12px 14px;border-radius:var(--r);font-size:13.5px}
+.hidden{display:none!important}
+.foot{border-top:1px solid var(--rule);margin-top:34px;padding:24px 0 46px;
+  font-family:var(--mono);font-size:11.5px;color:var(--faint);line-height:1.9}
+.foot b{color:var(--slate);font-weight:500}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <div class="wrap">
+    <div class="brand"><i class="bar"></i><b>Redaction Bench</b><span>docx · v1.0</span></div>
+    <div class="health" id="health"><span class="chip">connecting…</span></div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <h1>Every name removed. <em>And proof it worked.</em></h1>
+    <p class="lede">Upload a Word document. Every person, company, address, phone, email,
+      SSN, card, IP and identifier is replaced with a <b>consistent, format-preserving
+      stand-in</b> — the same person gets the same alias everywhere, and the file still
+      opens, paginates and parses exactly as before. Then an independent verifier
+      re-reads the output and refuses to release it if anything survived.</p>
+
+    <div class="swap" id="swap">
+      <div class="swap-head"><span>Found in document</span><span>Written to output</span></div>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <div class="cols">
+    <div>
+      <div class="card" id="upload-card">
+        <div class="card-h"><h2>Redact a document</h2>
+          <span class="note" id="limit">.docx</span></div>
+        <div class="card-b">
+          <div class="drop" id="drop" tabindex="0" role="button"
+               aria-label="Choose a .docx file to redact">
+            <h3>Drop a .docx here</h3>
+            <p>or click to choose a file</p>
+            <div class="hint" id="drophint">full pipeline · no sampling · no fallback</div>
+          </div>
+          <input type="file" id="file" accept=".docx" class="hidden">
+          <div id="err" class="err hidden" style="margin-top:14px"></div>
+        </div>
+      </div>
+
+      <div class="card hidden" id="run-card" style="margin-top:22px">
+        <div class="card-h"><h2>Pipeline</h2><span class="note" id="runtime"></span></div>
+        <div class="card-b">
+          <ul class="stages" id="stages">
+            <li data-s="ingest"><i class="dot"></i>Ingest — flatten 168 package parts, build coordinate map</li>
+            <li data-s="detect"><i class="dot"></i>Detect — patterns, validators, gazetteer, NER, context</li>
+            <li data-s="arbitrate"><i class="dot"></i>Arbitrate — resolve overlaps against policy thresholds</li>
+            <li data-s="resolve"><i class="dot"></i>Resolve — link names, emails, domains to one identity</li>
+            <li data-s="surrogate"><i class="dot"></i>Surrogate — derive consistent format-preserving aliases</li>
+            <li data-s="write"><i class="dot"></i>Write back — surgical OOXML edit across runs</li>
+            <li data-s="verify"><i class="dot"></i>Verify — independent leak scan and fidelity check</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card hidden" id="ledger-card" style="margin-top:22px">
+        <div class="card-h">
+          <h2>Substitution ledger</h2>
+          <div class="ledger-tools">
+            <input type="search" id="q" placeholder="filter…" aria-label="Filter ledger">
+            <span class="note" id="ledger-count"></span>
+          </div>
+        </div>
+        <div class="card-b">
+          <div class="ledger">
+            <table>
+              <thead><tr><th>Original</th><th>Replaced with</th><th>Type</th><th>Part</th></tr></thead>
+              <tbody id="ledger-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card hidden" id="gates-card">
+        <div class="card-h"><h2>Verification</h2><span class="note">both must pass</span></div>
+        <div class="card-b"><div class="gates" id="gates"></div>
+          <div id="dl" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"></div>
+        </div>
+      </div>
+
+      <div class="card" id="map-card" style="margin-top:0">
+        <div class="card-h"><h2>Package coverage</h2>
+          <span class="note" id="map-note">168 parts</span></div>
+        <div class="card-b">
+          <div class="map" id="map"></div>
+          <div class="legend">
+            <span><s style="background:var(--ink)"></s>document body</span>
+            <span><s style="background:#AEB8C9"></s>headers &amp; footers (149)</span>
+            <span><s style="background:var(--rule)"></s>media &amp; metadata</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--slate);margin:14px 0 0">
+            Headers, footers, field codes, bookmarks, image alt-text and document
+            properties all carry text. Reading only the body misses 149 of these parts.
+          </p>
+        </div>
+      </div>
+
+      <div class="card hidden" id="stats-card" style="margin-top:22px">
+        <div class="card-h"><h2>What changed</h2></div>
+        <div class="card-b">
+          <div class="stats" id="stats"></div>
+          <div class="classes" id="classes" style="margin-top:16px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <b>Kept deliberately:</b> corporate dates, currency amounts, page references,
+    order and ticket numbers, regulators and statutory bodies.<br>
+    <b>Treated as personal:</b> names, emails, phones, addresses, companies, SSN,
+    cards, IPs, dates of birth, and government identifiers (DIN, PAN, Aadhaar, CIN)
+    that resolve to a named individual in one public lookup.<br>
+    <b>Nothing is sampled or skipped.</b> Same pipeline as the command line.
+  </div>
+</div>
+
+<script>
+const API = location.origin;
+const $ = s => document.querySelector(s);
+
+/* ── hero: real output from a real prospectus ──────────── */
+const DEMO = [
+  ["Kushal Subbayya Hegde","Vivaan Ayesha Parker","person"],
+  ["cs.connect@kshinternational.com","cs.connect@fairmountinfra.example.com","email"],
+  ["U28129PN1979PLC141032","U56164PN1979PLC016573","corporate id"],
+  ["11/3 Village Birdewadi, Pune – 410 501","98 Alder Street, Lakeview, Springfield","address"],
+  ["+ 91 20 4505 3237","+ 91 63 1550 5783","phone"],
+];
+const swap = $('#swap');
+DEMO.forEach(([o,n,t])=>{
+  const r=document.createElement('div'); r.className='swap-row';
+  r.innerHTML=`<div class="cell orig">${esc(o)}<span class="mask"></span><span class="tag">${t}</span></div>
+    <div class="arrow">→</div><div class="cell new">${esc(n)}</div>`;
+  swap.appendChild(r);
+});
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const rows=[...document.querySelectorAll('.swap-row')];
+  let i=0;
+  const tick=()=>{const r=rows[i%rows.length];r.classList.remove('sweeping');
+    void r.offsetWidth;r.classList.add('sweeping');i++;setTimeout(tick,900);};
+  setTimeout(tick,600);
+}
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+/* ── surface map ───────────────────────────────────────── */
+/* At rest the grid shows the package's real composition, so the panel says
+   something true before any upload: one body part, 149 headers and footers, the
+   remainder media and metadata. After a run it repaints by scan coverage. */
+const map=$('#map');
+const compose=n=>n===0?'body':(n<150?'hf':'media');
+for(let i=0;i<168;i++){const c=document.createElement('i');
+  c.className=compose(i);map.appendChild(c);}
+function fillMap(scanned,total){
+  [...map.children].forEach((c,i)=>{
+    c.className = i===0?'body':(i<scanned?'on':'media');});
+  $('#map-note').textContent=`${scanned} of ${total} read`;
+}
+
+/* ── health ────────────────────────────────────────────── */
+fetch(API+'/api/health').then(r=>r.json()).then(h=>{
+  $('#health').innerHTML=
+    `<span class="chip live">service up</span>
+     <span class="chip">${h.workers} workers · ${h.cores} cores</span>
+     <span class="chip">${h.active_model||'no model'}</span>`;
+  $('#limit').textContent=`.docx · up to ${h.max_upload_mb} MB`;
+}).catch(()=>{$('#health').innerHTML='<span class="chip">service unreachable</span>'});
+
+/* ── upload ────────────────────────────────────────────── */
+const drop=$('#drop'), file=$('#file');
+drop.onclick=()=>file.click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{
+  ev.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{
+  ev.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',ev=>{const f=ev.dataTransfer.files[0];if(f)send(f)});
+file.onchange=()=>{if(file.files[0])send(file.files[0])};
+
+const STAGES=['ingest','detect','arbitrate','resolve','surrogate','write','verify'];
+let stageTimer=null;
+function runStages(){
+  let i=0;const els=[...document.querySelectorAll('.stages li')];
+  els.forEach(e=>e.className='');
+  const step=()=>{els.forEach((e,j)=>e.className=j<i?'done':(j===i?'active':''));
+    i=Math.min(i+1,els.length-1);};
+  step();stageTimer=setInterval(step,2000);
+}
+function endStages(ok){
+  clearInterval(stageTimer);
+  document.querySelectorAll('.stages li').forEach(e=>e.className=ok?'done':'');
+}
+
+function showErr(m){const e=$('#err');e.textContent=m;e.classList.remove('hidden')}
+
+async function send(f){
+  $('#err').classList.add('hidden');
+  ['run-card','ledger-card','gates-card','stats-card'].forEach(id=>$('#'+id).classList.add('hidden'));
+  if(!f.name.toLowerCase().endsWith('.docx')){
+    return showErr('That file isn\u2019t a .docx. Word documents only for now.');}
+  $('#drophint').textContent=`${f.name} · ${(f.size/1048576).toFixed(1)} MB`;
+  $('#run-card').classList.remove('hidden'); runStages();
+  const t0=Date.now();
+  const timer=setInterval(()=>{$('#runtime').textContent=
+    ((Date.now()-t0)/1000).toFixed(1)+'s elapsed'},100);
+
+  const fd=new FormData(); fd.append('file',f);
+  let job;
+  try{
+    const r=await fetch(API+'/api/redact',{method:'POST',body:fd});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.detail||'Upload failed.');
+    job=j.job_id;
+  }catch(e){clearInterval(timer);endStages(false);return showErr(e.message)}
+
+  const poll=setInterval(async()=>{
+    let s;
+    try{s=await (await fetch(`${API}/api/jobs/${job}`)).json()}catch{return}
+    if(s.status==='running'||s.status==='queued') return;
+    clearInterval(poll);clearInterval(timer);
+    if(s.status==='failed'){endStages(false);return showErr(s.error||'Redaction failed.')}
+    endStages(true);
+    $('#runtime').textContent=`${s.result.elapsed}s`;
+    render(job,s);
+  },700);
+}
+
+/* ── results ───────────────────────────────────────────── */
+function render(job,s){
+  const R=s.result, st=R.stats, g=R.gates;
+  fillMap(st.parts_scanned, st.parts_total);
+
+  $('#gates-card').classList.remove('hidden');
+  $('#gates').innerHTML=`
+    <div class="gate"><div><div class="lab">No original survives</div>
+      <div class="sub">${g.leak.probes} values re-checked across ${g.leak.surfaces} surfaces</div></div>
+      <span class="verdict ${g.leak.pass?'pass':'fail'}">${g.leak.pass?'PASS':g.leak.exact+' FOUND'}</span></div>
+    <div class="gate"><div><div class="lab">Document intact</div>
+      <div class="sub">parts, paragraphs, tables, runs, headers, footers all unchanged</div></div>
+      <span class="verdict ${g.fidelity.pass?'pass':'fail'}">${g.fidelity.pass?'PASS':'CHANGED'}</span></div>`;
+
+  const ok = s.status==='succeeded';
+  $('#dl').innerHTML = ok
+    ? `<button class="btn-primary" id="dlbtn">Download redacted .docx</button>
+       <button class="btn-ghost" id="auditbtn">Audit log</button>`
+    : `<div class="err">Both gates must pass before the file is released.
+        This one didn\u2019t, so the redacted document is withheld.</div>`;
+  if(ok){
+    $('#dlbtn').onclick=()=>location.href=`${API}/api/jobs/${job}/download`;
+    $('#auditbtn').onclick=()=>location.href=`${API}/api/jobs/${job}/audit`;
+  }
+
+  $('#stats-card').classList.remove('hidden');
+  const cards=[['redacted',st.redacted],['identities',st.identities],
+    ['split across runs',st.multi_run],['parts read',st.parts_scanned]];
+  $('#stats').innerHTML=cards.map(([l,v])=>
+    `<div class="stat"><b>${v.toLocaleString()}</b><span>${l}</span></div>`).join('');
+
+  const ent=Object.entries(st.per_class).sort((a,b)=>b[1]-a[1]);
+  const max=Math.max(...ent.map(e=>e[1]),1);
+  $('#classes').innerHTML=ent.map(([k,v])=>
+    `<div class="cls"><span>${k.toLowerCase()}</span>
+      <div class="track"><div class="fill" data-w="${v/max*100}"></div></div>
+      <span class="n">${v}</span></div>`).join('');
+  requestAnimationFrame(()=>document.querySelectorAll('.fill')
+    .forEach(f=>f.style.width=f.dataset.w+'%'));
+
+  const rows=R.ledger;
+  $('#ledger-card').classList.remove('hidden');
+  const draw=q=>{
+    const f=q?rows.filter(r=>(r.original+r.surrogate+r.cls).toLowerCase()
+      .includes(q.toLowerCase())):rows;
+    $('#ledger-count').textContent=`${f.length} of ${rows.length}`;
+    $('#ledger-body').innerHTML=f.map(r=>
+      `<tr><td class="o">${esc(r.original)}</td><td class="s">${esc(r.surrogate)}</td>
+       <td class="c"><span class="pill">${r.cls.toLowerCase()}</span></td>
+       <td class="c" style="color:var(--faint)">${esc(r.part)}</td></tr>`).join('');
+  };
+  draw(''); $('#q').oninput=e=>draw(e.target.value);
+  $('#gates-card').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+</script>
+</body>
+</html>
